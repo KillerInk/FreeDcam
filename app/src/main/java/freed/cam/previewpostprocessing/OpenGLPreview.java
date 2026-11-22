@@ -117,12 +117,19 @@ public class OpenGLPreview implements Preview, TextureView.SurfaceTextureListene
 
     @Override
     public void start() {
-
+        // Resume the GLSurfaceView (starts its GL render thread).
+        if (glPreview != null)
+            glPreview.onResume();
     }
 
     @Override
     public void stop() {
-
+        // Pause the GLSurfaceView (stops its GL render thread). This is what
+        // actually releases the GL thread — without it, the GL render thread keeps
+        // running for the lifetime of the process and a stale instance (there is one
+        // per activity recreation on HyperOS/MIUI) leaks its thread + watchdog.
+        if (glPreview != null)
+            glPreview.onPause();
     }
 
     @Override
@@ -192,7 +199,13 @@ public class OpenGLPreview implements Preview, TextureView.SurfaceTextureListene
 
     @Override
     public void clear() {
-        glPreview = null;
+        // Fully release the preview: stop the GL thread (so the stale instance does
+        // not leak its render thread + watchdog) and drop references.
+        if (glPreview != null) {
+            glPreview.stopWatchdogPublic();
+            glPreview.onPause();
+            glPreview = null;
+        }
     }
 
     @Override

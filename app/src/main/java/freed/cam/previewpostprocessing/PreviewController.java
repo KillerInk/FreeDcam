@@ -48,6 +48,24 @@ public class PreviewController implements PreviewControllerInterface
     @Override
     public void initPreview(PreviewPostProcessingModes previewPostProcessingModes, Context context, HistogramController histogram)
     {
+        // ONE preview per PreviewController (which is @ActivityScoped). If we are
+        // asked to init again while a preview still exists, that is the leak path:
+        // a second initPreview (e.g. a re-fired changePreviewPostProcessing on resume,
+        // or a re-attached stale fragment) would create a SECOND GLPreview, each with
+        // its own watchdog + GL thread — which is exactly the "two alternating WATCHDOG
+        // lines, one histogram=true / one histogram=false" we see. Instead of leaking,
+        // release the existing preview and reuse it (re-attach its view) when possible.
+        if (preview != null) {
+            Log.w(TAG, "initPreview: a preview already exists ("
+                    + preview.getClass().getSimpleName() + ") — releasing it instead of leaking a 2nd instance");
+            if (preview.getPreviewView() != null) {
+                View v = preview.getPreviewView();
+                if (v.getParent() instanceof android.view.ViewGroup)
+                    ((android.view.ViewGroup) v.getParent()).removeView(v);
+            }
+            preview.clear();
+            preview = null;
+        }
         Log.d(TAG, "init preview " +previewPostProcessingModes.name());
         switch (previewPostProcessingModes)
         {
@@ -80,7 +98,9 @@ public class PreviewController implements PreviewControllerInterface
 
     @Override
     public void clear() {
-        preview.clear();
+        if (preview != null)
+            preview.clear();
+        preview = null;
     }
 
     public Preview getPreview() {
@@ -90,12 +110,13 @@ public class PreviewController implements PreviewControllerInterface
 
     public SurfaceTexture getSurfaceTexture()
     {
-        return preview.getSurfaceTexture();
+        return preview != null ? preview.getSurfaceTexture() : null;
     }
 
     @Override
     public void setSize(int width, int height) {
-        preview.setSize(width,height);
+        if (preview != null)
+            preview.setSize(width,height);
     }
 
     @Override
@@ -123,7 +144,8 @@ public class PreviewController implements PreviewControllerInterface
     @Override
     public void setFocusPeak(boolean on) {
         this.focuspeak = on;
-        preview.setFocusPeak(on);
+        if (preview != null)
+            preview.setFocusPeak(on);
     }
 
     @Override
@@ -178,18 +200,20 @@ public class PreviewController implements PreviewControllerInterface
     @Override
     public void start() {
         Log.d(TAG,"start");
-        preview.start();
+        if (preview != null)
+            preview.start();
     }
 
     @Override
     public void stop() {
         Log.d(TAG,"stop");
-        preview.stop();
+        if (preview != null)
+            preview.stop();
     }
 
     @Override
     public View getPreviewView() {
-        return preview.getPreviewView();
+        return preview != null ? preview.getPreviewView() : null;
     }
 
     @Override

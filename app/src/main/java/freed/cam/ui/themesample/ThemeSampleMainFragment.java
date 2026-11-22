@@ -118,6 +118,9 @@ public class ThemeSampleMainFragment extends Fragment implements CameraHolderEve
     @Override
     public void onDestroyView() {
         super.onDestroyView();
+        // Fully release the preview (stops the GL render thread + watchdog) so a
+        // stale instance does not leak its GL thread when the activity is recreated.
+        previewController.clear();
         previewController.previewPostProcessingChangedEventHandler.removeEventListner(this);
         cameraApiManager.removeEventListner(this);
         Log.d(TAG,"onDestroyView");
@@ -127,6 +130,8 @@ public class ThemeSampleMainFragment extends Fragment implements CameraHolderEve
     public void onResume() {
         super.onResume();
         cameraApiManager.onResume();
+        // Resume the GL render thread (it was stopped in onPause).
+        previewController.start();
         if (!settingsManager.appVersionHasChanged() && uiViewPagerAdapter == null)
             initScreenSlide();
         Log.d(TAG,"onResume");
@@ -136,6 +141,10 @@ public class ThemeSampleMainFragment extends Fragment implements CameraHolderEve
     public void onPause() {
         super.onPause();
         cameraApiManager.onPause();
+        // Stop the GL render thread while paused. This is the key to not leaking the
+        // GL thread: the GLSurfaceView's GL thread must be released on pause, not left
+        // running for the process lifetime.
+        previewController.stop();
     }
 
     private void initScreenSlide() {
