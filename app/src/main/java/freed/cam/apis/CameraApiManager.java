@@ -217,6 +217,11 @@ public class CameraApiManager<C extends CameraWrapperInterface> implements Previ
     public boolean onPreviewDestroyed(SurfaceTexture surface) {
         Log.d(TAG,"onPreviewDestroyed");
         PreviewSurfaceRdy = false;
+        // Stop the camera so it doesn't keep pushing frames into the SurfaceTexture
+        // with no consumer (updateTexImage stops when the GL render thread is down).
+        // Without this the SurfaceTexture buffer pool fills and the camera pipeline blocks.
+        if (camera != null && camera.isCameraOpen())
+            CameraThreadHandler.stopCameraAsync();
         return false;
     }
 

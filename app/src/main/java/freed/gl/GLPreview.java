@@ -3,6 +3,8 @@ package freed.gl;
 import android.content.Context;
 import android.graphics.SurfaceTexture;
 import android.opengl.GLSurfaceView;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.AttributeSet;
 import android.view.SurfaceHolder;
 import android.view.TextureView;
@@ -46,11 +48,36 @@ public class GLPreview extends GLSurfaceView {
         return histogramController;
     }
 
+    private volatile long lastFrameDrawnMs = System.currentTimeMillis();
+
     private void init() {
         mRenderer = new MainRenderer(this);
         setEGLContextClientVersion(3);
         setRenderer(mRenderer);
         setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY);
+
+        // Watchdog: if the GL render thread stops delivering frames for >3s
+        // (dead from a native SIGSEGV, or stuck in a GL call), log it loudly
+        // so the freeze is no longer silent.
+        final Handler mainHandler = new Handler(Looper.getMainLooper());
+        mainHandler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                long now = System.currentTimeMillis();
+                long gap = now - lastFrameDrawnMs;
+                if (gap > 3000 && isAttachedToWindow()) {
+                    Log.e(TAG, "WATCHDOG: no GL frame for " + gap + "ms — render thread likely dead or stuck. "
+                            + "Check logcat for SIGSEGV/tombstone. histogram=" + (histogramController != null && histogramController.isEnabled())
+                            + " processors=" + mRenderer.getProcessors());
+                }
+                mainHandler.postDelayed(this, 2000);
+            }
+        }, 3000);
+    }
+
+    // Called from MainRenderer.onDrawFrame (GL thread) — updates the watchdog timestamp.
+    void onFrameDrawn() {
+        lastFrameDrawnMs = System.currentTimeMillis();
     }
 
     public void fireOnSurfaceTextureAvailable(SurfaceTexture surfaceTexture, int w, int h)
@@ -73,6 +100,16 @@ public class GLPreview extends GLSurfaceView {
     }
 
     public void surfaceDestroyed(SurfaceHolder holder) {
+        // Reset the renderer BEFORE super tears down the EGL surface / stops the GL
+        // render thread. queueEvent() runs the reset on the GL thread (renderer state
+        // is only valid there) and blocks until it is done, so it completes before
+        // super.surfaceDestroyed() stops the thread.
+        queueEvent(new Runnable() {
+            @Override
+            public void run() {
+                mRenderer.onSurfaceDestroyed();
+            }
+        });
         super.surfaceDestroyed(holder);
     }
 
