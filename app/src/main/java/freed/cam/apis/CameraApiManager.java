@@ -217,11 +217,18 @@ public class CameraApiManager<C extends CameraWrapperInterface> implements Previ
     public boolean onPreviewDestroyed(SurfaceTexture surface) {
         Log.d(TAG,"onPreviewDestroyed");
         PreviewSurfaceRdy = false;
-        // Stop the camera so it doesn't keep pushing frames into the SurfaceTexture
-        // with no consumer (updateTexImage stops when the GL render thread is down).
-        // Without this the SurfaceTexture buffer pool fills and the camera pipeline blocks.
-        if (camera != null && camera.isCameraOpen())
-            CameraThreadHandler.stopCameraAsync();
+        // NOTE: we deliberately do NOT stop the camera here.
+        //
+        // The GLSurfaceView pauses BEFORE the activity onPause (GLPreview.onPause ->
+        // fireOnSurfaceTextureDestroyed -> this callback), so a stopCameraAsync() queued
+        // here races the startCameraAsync() that onResume() queued to restart the camera.
+        // When the app is reopened the camera thread can consume the two commands out of
+        // order and end up CLOSED, which leaves the SurfaceTexture with no frames -> the
+        // preview is a black screen.
+        //
+        // The camera is still stopped on a real background transition, just via
+        // onPause() below (same thread, correct order), which is what actually prevents
+        // the SurfaceTexture buffer pool from filling up while the GL thread is down.
         return false;
     }
 
