@@ -42,6 +42,16 @@ public class FreedAeManger extends AeManagerCamera2 implements MeteringProcessor
     private long max_exposuretime;
     private int max_iso;
     private int min_iso;
+    // Last values actually sent to the camera — used to avoid calling
+    // setRepeatingRequest every frame when the AE loop computes the same values.
+    // Calling setRepeatingRequest on every frame stalls the camera pipeline
+    // on many Qualcomm devices, causing the preview to freeze.
+    private int lastSentIso = -1;
+    private long lastSentExposureTime = -1;
+    // Minimum delta to trigger a camera update (1/1000 s = 1000 ns)
+    private static final long EXPOSURE_CHANGE_THRESHOLD_NS = 1000;
+    // Minimum delta to trigger a camera update (1/30 of ISO step ≈ 3)
+    private static final int ISO_CHANGE_THRESHOLD = 3;
     //expecting there is only one aperture size.
     private float aperture;
     private float focal_length;
@@ -87,6 +97,8 @@ public class FreedAeManger extends AeManagerCamera2 implements MeteringProcessor
         Log.d(TAG, "start");
         iso = 100;
         exposuretime = default_exposuretime;
+        lastSentIso = -1;
+        lastSentExposureTime = -1;
         min_exposuretime = cameraWrapperInterface.getCameraHolder().characteristics.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE).getLower();
         max_exposuretime = cameraWrapperInterface.getCameraHolder().characteristics.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE).getUpper();
         max_iso = cameraWrapperInterface.getCameraHolder().characteristics.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE).getUpper();
@@ -384,12 +396,27 @@ public class FreedAeManger extends AeManagerCamera2 implements MeteringProcessor
         }
 
         private void setExposuretime(long valueToSet, boolean setToCamera) {
+            // Only send to camera if the value changed significantly — calling
+            // setRepeatingRequest every frame stalls the camera pipeline.
+            if (setToCamera && lastSentExposureTime >= 0
+                    && Math.abs(valueToSet - lastSentExposureTime) < EXPOSURE_CHANGE_THRESHOLD_NS) {
+                return;
+            }
             cameraWrapperInterface.captureSessionHandler.SetParameterRepeating(CaptureRequest.SENSOR_EXPOSURE_TIME, valueToSet,setToCamera);
+            if (setToCamera)
+                lastSentExposureTime = valueToSet;
         }
 
         private void setiso(int iso, boolean setToCam)
         {
+            // Only send to camera if the value changed significantly.
+            if (setToCam && lastSentIso > 0
+                    && Math.abs(iso - lastSentIso) < ISO_CHANGE_THRESHOLD) {
+                return;
+            }
             cameraWrapperInterface.captureSessionHandler.SetParameterRepeating(CaptureRequest.SENSOR_SENSITIVITY, iso,setToCam);
+            if (setToCam)
+                lastSentIso = iso;
         }
 
         private double expotimeToNano(double expotime)

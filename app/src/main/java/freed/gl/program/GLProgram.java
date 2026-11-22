@@ -38,8 +38,11 @@ public abstract class GLProgram implements GLProgramInterface {
     public static void checkGlError(String glOperation) {
         int error;
         while ((error = GLES31.glGetError()) != GLES31.GL_NO_ERROR) {
-            Log.e(TAG, glOperation + ": glError " + getGLErrorString(error));
-            //throw new RuntimeException(glOperation + ": glError " + getGLErrorString(error));
+            String msg = glOperation + ": glError " + getGLErrorString(error);
+            Log.e(TAG, msg);
+            // Re-throw so GL corruption is surfaced immediately instead of silently
+            // corrupting state and manifesting later as a freeze.
+            throw new RuntimeException(msg);
         }
     }
 

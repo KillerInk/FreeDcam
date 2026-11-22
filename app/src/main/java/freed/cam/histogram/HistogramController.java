@@ -173,10 +173,12 @@ public class HistogramController implements HistogramChangedEvent {
     @Override
     public void onHistogramChanged(final int[] histogram_data) {
         histogramData.setHistogramData(histogram_data, HistogramData.HistoDataAlignment.RGBA);
-        cameraHistogram.post(() -> {
-            //src pos 0,256,512
-            cameraHistogram.setHistogramData(histogramData);
-        });
+        if (cameraHistogram != null) {
+            cameraHistogram.post(() -> {
+                //src pos 0,256,512
+                cameraHistogram.setHistogramData(histogramData);
+            });
+        }
         if (dataListner != null)
             dataListner.setData(histogramData);
     }
@@ -286,6 +288,11 @@ public class HistogramController implements HistogramChangedEvent {
 
     public void updateData(HistogramData data)
     {
+        // Guard: called from the GL thread every frame; if the histogram view is not
+        // attached (or was detached), myHistogram is null and the GL thread would throw,
+        // stopping the render thread and freezing the preview.
+        if (myHistogram == null)
+            return;
         histogramUpdater.setData(data);
         myHistogram.post(histogramUpdater);
     }
