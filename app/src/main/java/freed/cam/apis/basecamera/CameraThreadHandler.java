@@ -78,6 +78,16 @@ public class CameraThreadHandler extends Handler {
         cameraThreadHandler = null;
     }
 
+    /**
+     * Returns the camera thread's Handler (or null if not initialized).
+     * Used to post a one-shot close that must complete before the reopen path
+     * queues its start, guaranteeing no start/stop race on reopen.
+     */
+    public static android.os.Handler getHandler()
+    {
+        return cameraThreadHandler;
+    }
+
     public static void setCameraInterface(CameraInterface cameraInterface)
     {
         if (cameraThreadHandler != null)

@@ -141,6 +141,37 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
 
     @RequiresApi(api = Build.VERSION_CODES.LOLLIPOP)
     public void onDrawFrame(GL10 unused) {
+        if (!mGLInit) {
+            // The EGL context / surface was torn down (onSurfaceDestroyed set
+            // mGLInit=false) but the GL render thread is still alive and has been
+            // re-requested. onSurfaceCreated is the *normal* place to re-init, but
+            // it does not always re-run after a surface destroy (e.g. when the
+            // GLSurfaceView is re-attached after a pause/background, or when
+            // changePreviewPostProcessing recreates the view on resume). If we just
+            // returned here (the old behaviour) the renderer would stay uninitialized
+            // FOREVER: every onDrawFrame bailed out, no frame was ever drawn, and the
+            // preview was permanently black with the watchdog firing continuously.
+            //
+            // Instead, re-initialize on the spot so the preview recovers on the next
+            // frame. createBuffers() recreates the FBOs/textures for the current
+            // EGL context; cameraInputTextureHolder.create() recreates the
+            // SurfaceTexture (which the camera is bound to); re-setting the frame
+            // available listener and firing onSurfaceTextureAvailable re-arms the
+            // camera so it pushes frames into the NEW SurfaceTexture.
+            Log.d(TAG, "onDrawFrame: mGLInit was false — re-initializing GL resources");
+            if (width > 0 && height > 0) {
+                createBuffers();
+                cameraInputTextureHolder.create(width, height);
+                cameraInputTextureHolder.getSurfaceTexture().setOnFrameAvailableListener(this);
+                mGLInit = true;
+                // Re-notify the camera layer that a (new) preview SurfaceTexture is
+                // available so it (re)binds the capture session to it. This is what
+                // makes the preview come back after a surface destroy/re-attach.
+                mView.fireOnSurfaceTextureAvailable(cameraInputTextureHolder.getSurfaceTexture(), width, height);
+            }
+            // If width/height are still 0 (surface not laid out yet), fall through to
+            // the normal early-return below — the next surfaceChanged will set them.
+        }
         if (!mGLInit) return;
         if (drawing) return;
 

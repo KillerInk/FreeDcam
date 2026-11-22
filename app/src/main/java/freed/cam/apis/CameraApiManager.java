@@ -202,10 +202,23 @@ public class CameraApiManager<C extends CameraWrapperInterface> implements Previ
     public void onPreviewAvailable(SurfaceTexture surface, int width, int height) {
         Log.d(TAG,"onPreviewAvailable");
         PreviewSurfaceRdy = true;
-        if (camera != null && !camera.isCameraOpen())
+        // This callback means a (possibly brand-new) preview SurfaceTexture is
+        // available — either the first one, or a fresh one after the GL surface was
+        // destroyed and re-created (pause/background, or changePreviewPostProcessing
+        // recreating the preview view on resume).
+        //
+        // If the camera is NOT open, start it (it will bind to this SurfaceTexture).
+        // If the camera IS already open, it is still bound to the OLD SurfaceTexture
+        // (the dead one), so a plain initCameraAsync() is not enough — we must
+        // RESTART the camera so the capture session is torn down and re-created with
+        // the NEW SurfaceTexture. Without this, the camera keeps pushing frames into
+        // the dead texture and the new preview stays black.
+        if (camera == null)
+            return;
+        if (!camera.isCameraOpen())
             CameraThreadHandler.startCameraAsync();
         else
-            CameraThreadHandler.initCameraAsync();
+            CameraThreadHandler.restartCameraAsync();
     }
 
     @Override
@@ -216,19 +229,53 @@ public class CameraApiManager<C extends CameraWrapperInterface> implements Previ
     @Override
     public boolean onPreviewDestroyed(SurfaceTexture surface) {
         Log.d(TAG,"onPreviewDestroyed");
-        PreviewSurfaceRdy = false;
-        // NOTE: we deliberately do NOT stop the camera here.
+        // Stop the camera SYNCHRONOUSLY on the camera thread, but ONLY when the preview
+        // view is actually being removed (app exit / theme switch). We deliberately do
+        // NOT reset PreviewSurfaceRdy here.
         //
-        // The GLSurfaceView pauses BEFORE the activity onPause (GLPreview.onPause ->
-        // fireOnSurfaceTextureDestroyed -> this callback), so a stopCameraAsync() queued
-        // here races the startCameraAsync() that onResume() queued to restart the camera.
-        // When the app is reopened the camera thread can consume the two commands out of
-        // order and end up CLOSED, which leaves the SurfaceTexture with no frames -> the
-        // preview is a black screen.
+        // Why: this callback fires in TWO situations:
+        //   (1) A plain pause (Activity onPause -> GLPreview.onPause -> this). The
+        //       SurfaceTexture is still valid and the SAME view/surface is restored on
+        //       resume. The camera must stop here (buffer-pool leak), but the surface is
+        //       NOT gone — so PreviewSurfaceRdy stays true, and onResume() will take the
+        //       fast path (startCameraAsync) without recreating the preview.
+        //   (2) A real view destroy (commitNow removeFragment / app exit). The
+        //       SurfaceTexture is destroyed and a brand-new one is created on reopen.
+        //       Here the camera must stop SYNCHRONOUSLY: an async stopCameraAsync()
+        //       queued here races the reopen path's startCameraAsync on the SAME camera
+        //       Handler — if the queue is consumed as [START, STOP], the freshly-opened
+        //       camera gets closed again and the new SurfaceTexture gets no frames
+        //       (black preview). Blocking until the close finishes guarantees the reopen
+        //       only ever sees [STOP (done), START].
         //
-        // The camera is still stopped on a real background transition, just via
-        // onPause() below (same thread, correct order), which is what actually prevents
-        // the SurfaceTexture buffer pool from filling up while the GL thread is down.
+        // In case (1) the synchronous stop is harmless (onPause's async stop becomes a
+        // redundant no-op). In case (2) it is what fixes the black screen.
+        if (camera != null && camera.isCameraOpen()) {
+            Log.d(TAG, "onPreviewDestroyed: stopping camera synchronously (blocking)");
+            final java.util.concurrent.CountDownLatch latch =
+                    new java.util.concurrent.CountDownLatch(1);
+            android.os.Handler cameraThreadHandler = CameraThreadHandler.getHandler();
+            if (cameraThreadHandler != null) {
+                cameraThreadHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            camera.stopCamera();
+                        } finally {
+                            latch.countDown();
+                        }
+                    }
+                });
+                try {
+                    latch.await(2000, java.util.concurrent.TimeUnit.MILLISECONDS);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                }
+                Log.d(TAG, "onPreviewDestroyed: camera closed synchronously");
+            } else {
+                camera.stopCamera();
+            }
+        }
         return false;
     }
 
