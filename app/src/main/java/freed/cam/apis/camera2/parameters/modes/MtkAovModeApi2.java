@@ -16,9 +16,9 @@ public class MtkAovModeApi2 extends BaseModeApi2 {
             cameraUiWrapper.stopPreview();
         settingMode.set(valueToSet);
         if(valueToSet.equals("on"))
-            cameraUiWrapper.captureSessionHandler.SetParameterRepeating(CaptureRequestMtk.com_mediatek_aovservicefeature_aovMode, new int[]{1}, setToCamera);
+            cameraUiWrapper.captureSessionHandler.SetParameterRepeating(CaptureRequestMtk.com_mediatek_aovservicefeature_aovMode, 1, setToCamera);
         else
-            cameraUiWrapper.captureSessionHandler.SetParameterRepeating(CaptureRequestMtk.com_mediatek_aovservicefeature_aovMode, new int[]{0}, setToCamera);
+            cameraUiWrapper.captureSessionHandler.SetParameterRepeating(CaptureRequestMtk.com_mediatek_aovservicefeature_aovMode, 0, setToCamera);
         if(setToCamera)
             cameraUiWrapper.startPreview();
         fireStringValueChanged(valueToSet);

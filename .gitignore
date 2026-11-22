@@ -10,3 +10,4 @@ app/build/*
 /halidelib/build/.cxx/*
 /halidelib/build/*
 /dng_writer/build/*
+/miuicamera/*
