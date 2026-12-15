@@ -95,9 +95,9 @@ jobject LibRawWrapper::getBitmap(JNIEnv* env) {
     libraw_processed_image_t *image = raw.dcraw_make_mem_image(&ret);
 
     LOGD("processed image, creating bitmap");
-    if(image->width == 0 || image->height == 0)
+    if(image == NULL || image->width == 0 || image->height == 0)
         return NULL;
-    jobject ob = copyToJavaBitmap(env,image->data,image->data_size,image->width,image->height);
+    jobject ob = copyToJavaBitmap(env,image->data,image->data_size,image->width,image->height, image->colors);
 
     // recycle() is needed only if we want to free the resources right now.
     // If we process files in a cycle, the next open_file()

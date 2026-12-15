@@ -33,6 +33,7 @@ public abstract class StillImageCapture extends AbstractImageCapture {
 
     protected boolean forceRawToDng = false;
     protected boolean support12bitRaw = false;
+    protected boolean monochromeCapture = false;
 
     protected ModuleInterface moduleInterface;
     protected final String file_ending;
@@ -88,5 +89,10 @@ public abstract class StillImageCapture extends AbstractImageCapture {
     public void setCaptureType(CaptureType captureType)
     {
         this.captureType = captureType;
+    }
+
+    public void setMonochromeCapture(boolean monochromeCapture)
+    {
+        this.monochromeCapture = monochromeCapture;
     }
 }

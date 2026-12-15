@@ -232,7 +232,14 @@ public class ImageSaveTask extends ImageTask
         rawToDng.setCropWidthHeight(crop_width,crop_height);
         BaseHolder fileholder = fileListController.getNewImgFileHolder(filename);
         if (fileholder instanceof FileHolder) {
-            rawToDng.setBayerData(bytesTosave, filename.getAbsolutePath());
+            if (bytesTosave != null) {
+                rawToDng.setBayerData(bytesTosave, filename.getAbsolutePath());
+            } else if (image != null) {
+                java.nio.ByteBuffer buf = image.getPlanes()[0].getBuffer();
+                byte[] tmp = new byte[buf.remaining()];
+                buf.get(tmp);
+                rawToDng.setBayerData(tmp, filename.getAbsolutePath());
+            }
         }
         else if(fileholder instanceof UriHolder) {
             try {

@@ -26,7 +26,11 @@ public class OpCodeCreator {
     {
         int size = 0;
         ArrayList<OpCodeItem> list = new ArrayList<>();
-        int cfa = cameraCharacteristics.get(CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT);
+        Integer cfaObj = cameraCharacteristics.get(CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT);
+        if (cfaObj == null || cfaObj < 0 || cfaObj > 3) {
+            return null;
+        }
+        int cfa = cfaObj;
 
         LensShadingMap lensShadingMap = captureResult.get(CaptureResult.STATISTICS_LENS_SHADING_CORRECTION_MAP);
         if (lensShadingMap != null) {
@@ -37,18 +41,22 @@ public class OpCodeCreator {
                 rect = cameraCharacteristics.get(CameraCharacteristics.SENSOR_INFO_PRE_CORRECTION_ACTIVE_ARRAY_SIZE);
             else
                 rect = cameraCharacteristics.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE);
-            int xmin = rect.left;
-            int ymin = rect.top;
-            int width = rect.right;
-            int height = rect.bottom;
+            if (rect != null) {
+                int xmin = rect.left;
+                int ymin = rect.top;
+                int width = rect.right;
+                int height = rect.bottom;
 
 
-            GainMap[] gainMaps = addGainMapsForMetadata(lsWidth, lsHeight, xmin, ymin, width, height, lensShadingMap, cfa);
-            for (int i = 0; i < gainMaps.length; i++) {
-                list.add(gainMaps[i]);
+                GainMap[] gainMaps = addGainMapsForMetadata(lsWidth, lsHeight, xmin, ymin, width, height, lensShadingMap, cfa);
+                if (gainMaps != null && gainMaps.length > 0) {
+                    for (int i = 0; i < gainMaps.length; i++) {
+                        list.add(gainMaps[i]);
+                    }
+                    size += gainMaps[0].size() * 4;
+                    Log.d(TAG, "opcode2 size = " + size);
+                }
             }
-            size += gainMaps[0].size() * 4;
-            Log.d(TAG, "opcode2 size = " + size);
         }
 
         Point[] hot = captureResult.get(CaptureResult.STATISTICS_HOT_PIXEL_MAP);

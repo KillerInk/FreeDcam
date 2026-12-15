@@ -10,6 +10,7 @@ import android.util.Rational;
 
 import androidx.annotation.RequiresApi;
 
+import freed.cam.apis.camera2.modules.helper.HuaweiMonoHelper;
 import freed.dng.CustomMatrix;
 import freed.dng.DngProfile;
 import freed.utils.Log;
@@ -21,7 +22,11 @@ public class DngProfileCreator {
 
 
     public static DngProfile getDngProfile(int rawFormat, int width, int height, CameraCharacteristics characteristics, CustomMatrix customMatrix, CaptureResult captureResult) {
-        int black, white,c;
+        return getDngProfile(rawFormat, width, height, 0, characteristics, customMatrix, captureResult, false);
+    }
+
+    public static DngProfile getDngProfile(int rawFormat, int width, int height, int rowSize, CameraCharacteristics characteristics, CustomMatrix customMatrix, CaptureResult captureResult, boolean forceMonochrome) {
+        int black, white, c;
         try {
             black = characteristics.get(CameraCharacteristics.SENSOR_BLACK_LEVEL_PATTERN).getOffsetForIndex(0,0);
         } catch (NullPointerException e) {
@@ -35,43 +40,53 @@ public class DngProfileCreator {
             white = 1023;
         }
         try {
-            c = characteristics.get(CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT);
+            Integer cfaVal = characteristics.get(CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT);
+            c = cfaVal != null ? cfaVal : (forceMonochrome ? HuaweiMonoHelper.CFA_MONO : 0);
         } catch (Exception e) {
             Log.WriteEx(e);
-            c = 0;
+            c = forceMonochrome ? HuaweiMonoHelper.CFA_MONO : 0;
         }
+
+        boolean isMono = forceMonochrome
+                || c == HuaweiMonoHelper.CFA_MONO
+                || HuaweiMonoHelper.isPureMonochromeCharacteristics(characteristics);
+
         String colorpattern;
         int[] cfaOut = new int[4];
-        switch (c)
-        {
-            case 1:
-                colorpattern = DngProfile.GRBG;
-                cfaOut[0] = 1;
-                cfaOut[1] = 0;
-                cfaOut[2] = 2;
-                cfaOut[3] = 1;
-                break;
-            case 2:
-                colorpattern = DngProfile.GBRG;
-                cfaOut[0] = 1;
-                cfaOut[1] = 2;
-                cfaOut[2] = 0;
-                cfaOut[3] = 1;
-                break;
-            case 3:
-                colorpattern = DngProfile.BGGR;
-                cfaOut[0] = 2;
-                cfaOut[1] = 1;
-                cfaOut[2] = 1;
-                cfaOut[3] = 0;
-                break;
-            default:
-                colorpattern = DngProfile.RGGB;
-                cfaOut[0] = 0;
-                cfaOut[1] = 1;
-                cfaOut[2] = 1;
-                cfaOut[3] = 2;
-                break;
+        if (isMono) {
+            colorpattern = DngProfile.MONO;
+        } else {
+            switch (c)
+            {
+                case 1:
+                    colorpattern = DngProfile.GRBG;
+                    cfaOut[0] = 1;
+                    cfaOut[1] = 0;
+                    cfaOut[2] = 2;
+                    cfaOut[3] = 1;
+                    break;
+                case 2:
+                    colorpattern = DngProfile.GBRG;
+                    cfaOut[0] = 1;
+                    cfaOut[1] = 2;
+                    cfaOut[2] = 0;
+                    cfaOut[3] = 1;
+                    break;
+                case 3:
+                    colorpattern = DngProfile.BGGR;
+                    cfaOut[0] = 2;
+                    cfaOut[1] = 1;
+                    cfaOut[2] = 1;
+                    cfaOut[3] = 0;
+                    break;
+                default:
+                    colorpattern = DngProfile.RGGB;
+                    cfaOut[0] = 0;
+                    cfaOut[1] = 1;
+                    cfaOut[2] = 1;
+                    cfaOut[3] = 2;
+                    break;
+            }
         }
         float[] color2;
         float[] color1;
@@ -80,8 +95,16 @@ public class DngProfileCreator {
         float[] forward1 = null;
         float[] reduction1 = null;
         float[] reduction2 = null;
-        double[]finalnoise = null;
-        if (customMatrix == null)
+        double[] finalnoise = null;
+        if (isMono) {
+            if (customMatrix == null) {
+                float[] identity = new float[]{1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f};
+                neutral[0] = 1f;
+                neutral[1] = 1f;
+                neutral[2] = 1f;
+                customMatrix = new CustomMatrix(identity, identity, neutral, null, null, null, null, null);
+            }
+        } else if (customMatrix == null)
         {
             Log.d(TAG, "No Custom Matrix set, get it from the characteristics");
             //dont catch errors on cc1 cc2 and neutral, these 3 are needed and that case should never happen
@@ -126,15 +149,18 @@ public class DngProfileCreator {
 
         }
 
-        DngProfile profile = new DngProfile(black,white,width, height,rawFormat, colorpattern, 0,
+        DngProfile profile = new DngProfile(black,white,width, height,rawFormat, colorpattern, rowSize,
                 customMatrix,
                 ""
         );
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        if (isMono) {
+            // DNG 1.4 ActiveArea order: [top, left, bottom, right]
+            profile.setActiveArea(new int[]{0, 0, height, width});
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             try {
                 Rect activar = characteristics.get(CameraCharacteristics.SENSOR_INFO_PRE_CORRECTION_ACTIVE_ARRAY_SIZE);
-                int[] ar = {activar.left, activar.top,activar.right,activar.bottom};
+                int[] ar = {activar.top, activar.left, activar.bottom, activar.right};
                 profile.setActiveArea(ar);
             } catch (Exception ex) {
                 Log.WriteEx(ex);
