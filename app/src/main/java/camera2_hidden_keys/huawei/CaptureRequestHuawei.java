@@ -182,11 +182,23 @@ public class CaptureRequestHuawei extends AbstractCaptureRequest {
     
     public static final CaptureRequest.Key<Byte> HUAWEI_VIDEO_STATUS;
 
-    public static final CaptureRequest.Key BUFFER_CAPTURE_MODE;
+    public static final CaptureRequest.Key<Byte> BUFFER_CAPTURE_MODE;
 
-    public static final CaptureRequest.Key CONTROL_SIZE;
+    public static final CaptureRequest.Key<Size> CONTROL_SIZE;
 
-    public static final CaptureRequest.Key VIDEO_SNAPSHOT_SIZE;
+    public static final CaptureRequest.Key<Size> VIDEO_SNAPSHOT_SIZE;
+
+    public static final CaptureRequest.Key<Integer> HUAWEI_CAMERA_SAVE_RAW_MODE;
+
+    public static final CaptureRequest.Key<Byte> HUAWEI_DUAL_PRIMARY_MONO_MODE;
+
+    public static final CaptureRequest.Key<Byte> HUAWEI_INCONSISTENT_RAW_SUPPORT;
+
+    public static final CaptureRequest.Key<Integer> HUAWEI_CAMERA_SCENE_MODE;
+
+    public static final CaptureRequest.Key<Integer> HUAWEI_CAMERA_SESSION_SCENE_MODE;
+
+    public static final CaptureRequest.Key<int[]> HUAWEI_RAW_STREAM_SIZE;
 
     static {
         HUAWEI_FACE_BEAUTY_LEVEL = getKeyType("com.huawei.capture.metadata.faceBeautyLevel", Integer.TYPE);
@@ -271,6 +283,12 @@ public class CaptureRequestHuawei extends AbstractCaptureRequest {
         BUFFER_CAPTURE_MODE = getKeyType("com.huawei.camera.buffer_capture_mode", Byte.TYPE);
         CONTROL_SIZE = getKeyType("com.huawei.camera.size", Size.class);
         VIDEO_SNAPSHOT_SIZE = getKeyType("com.huawei.camera.videosnapshotsize", Size.class);
+        HUAWEI_CAMERA_SAVE_RAW_MODE = getKeyType("com.huawei.capture.metadata.cameraSaveRawMode", Integer.TYPE);
+        HUAWEI_DUAL_PRIMARY_MONO_MODE = getKeyType("com.huawei.capture.metadata.dualPrimaryMonoMode", Byte.TYPE);
+        HUAWEI_INCONSISTENT_RAW_SUPPORT = getKeyClass("com.huawei.capture.metadata.hwInconsisitentRawStream", Byte.class);
+        HUAWEI_CAMERA_SCENE_MODE = getKeyType("com.huawei.capture.metadata.cameraSceneMode", Integer.TYPE);
+        HUAWEI_CAMERA_SESSION_SCENE_MODE = getKeyType("com.huawei.capture.metadata.cameraSessionSceneMode", Integer.TYPE);
+        HUAWEI_RAW_STREAM_SIZE = getKeyClass("com.huawei.capture.metadata.rawStreamSize", int[].class);
     }
 
 }

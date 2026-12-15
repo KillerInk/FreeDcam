@@ -180,6 +180,8 @@ public class CameraCharacteristicsHuawei extends AbstractCameraCharacteristics
     public static final CameraCharacteristics.Key<Byte> HUAWEI_RAW_FORMAT;
 
     public static final CameraCharacteristics.Key<int[]> HUAWEI_PROFESSIONAL_RAW12_SUPPORTED;
+    public static final CameraCharacteristics.Key<int[]> HUAWEI_CAPTURE_RAW_STREAM_CONFIGURATIONS;
+    public static final CameraCharacteristics.Key<Byte> HUAWEI_PROFESSIONAL_RAW_CAPTURE_MODE_SUPPORTED;
 
     public static final CameraCharacteristics.Key<int[]>HUAWEI_MULTICAP;
     public static final CameraCharacteristics.Key<int[]>HUAWEI_AVAILIBLE_DEPTH_SIZES;
@@ -271,6 +273,8 @@ public class CameraCharacteristicsHuawei extends AbstractCameraCharacteristics
         HUAWEI_OPTICAL_MAX_ZOOM_VALUE = getKeyType("com.huawei.device.capabilities.opticalMaxZoomValue", Byte.TYPE);
         HUAWEI_RAW_FORMAT = getKeyType("com.huawei.device.capabilities.hwCaptureRawFormat", Byte.TYPE);
         HUAWEI_PROFESSIONAL_RAW12_SUPPORTED = getKeyClass("com.huawei.device.capabilities.hw-professional-raw12-supported", int[].class);
+        HUAWEI_CAPTURE_RAW_STREAM_CONFIGURATIONS = getKeyClass("com.huawei.device.capabilities.hwCaptureRawStreamConfigurations", int[].class);
+        HUAWEI_PROFESSIONAL_RAW_CAPTURE_MODE_SUPPORTED = getKeyType("com.huawei.device.capabilities.hwProfessionalRawCaptureMode", Byte.TYPE);
         HUAWEI_MULTICAP = getKeyClass("com.huawei.device.capabilities.multiCameraCap",int[].class);
         HUAWEI_AVAILIBLE_DEPTH_SIZES = getKeyClass("com.huawei.device.capabilities.availableCaptureDepthSizes",int[].class);
         HUAWEI_AVAILIBLE_PREVIEW_DEPTH_SIZES = getKeyClass("com.huawei.device.capabilities.availablePreviewDepthSizes",int[].class);
