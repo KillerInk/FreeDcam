@@ -15,6 +15,7 @@ import java.util.HashMap;
 
 import camera2_hidden_keys.huawei.CameraCharacteristicsHuawei;
 import freed.FreedApplication;
+import freed.cam.apis.camera2.modules.helper.HuaweiMonoHelper;
 import freed.settings.SettingKeys;
 import freed.utils.Log;
 import freed.utils.StringUtils;
@@ -111,6 +112,18 @@ public class PictureFormatDetector extends BaseParameter2Detector {
             }
         } catch (IllegalArgumentException | NullPointerException e) {
             Log.d(TAG, "Dont support HUAWEI_RAW_FORMAT");
+        }
+        try {
+            Byte hwRawImgSupported = HuaweiMonoHelper.safeGet(characteristics, CameraCharacteristicsHuawei.HUAWEI_RAW_IMAGE_SUPPORTED);
+            Size hwCaptureRawSize = HuaweiMonoHelper.parseHwCaptureRawSize(characteristics);
+            if ((hwRawImgSupported != null && hwRawImgSupported == (byte) 1) || hwCaptureRawSize != null) {
+                if (!hmap.containsKey(FreedApplication.getStringFromRessources(R.string.pictureformat_dng16))) {
+                    hmap.put(FreedApplication.getStringFromRessources(R.string.pictureformat_dng16), ImageFormat.RAW_SENSOR);
+                    hmap.put(FreedApplication.getStringFromRessources(R.string.pictureformat_bayer), ImageFormat.RAW_SENSOR);
+                }
+            }
+        } catch (Exception e) {
+            Log.d(TAG, "Dont support HUAWEI_RAW_IMAGE_SUPPORTED");
         }
         try {
             if (smap.isOutputSupportedFor(ImageFormat.RAW12))
