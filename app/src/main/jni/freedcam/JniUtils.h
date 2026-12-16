@@ -43,7 +43,7 @@ static unsigned char* copyByteArray(JNIEnv* env, jbyteArray input)
     return (unsigned char*) data;
 }
 
-static jobject copyToJavaBitmap(JNIEnv * env,unsigned char data[],unsigned int data_size,int width, int height)
+static jobject copyToJavaBitmap(JNIEnv * env,unsigned char data[],unsigned int data_size,int width, int height, int colors = 3)
 {
     void *bitmapPixels;
     int ret;
@@ -55,7 +55,7 @@ static jobject copyToJavaBitmap(JNIEnv * env,unsigned char data[],unsigned int d
     jobject bitmapConfig = env->CallStaticObjectMethod(bitmapConfigClass, valueOfBitmapConfigFunction, configName);
     jobject newBitmap = env->CallStaticObjectMethod(bitmapCls, createBitmapFunction, width, height, bitmapConfig);
     if(data_size > 0) {
-        LOGD("orginal size: %i", data_size);
+        LOGD("orginal size: %i, colors: %i", data_size, colors);
 
         // Acquire pixels
         int ret = AndroidBitmap_lockPixels(env, newBitmap, &bitmapPixels);
@@ -67,15 +67,23 @@ static jobject copyToJavaBitmap(JNIEnv * env,unsigned char data[],unsigned int d
         LOGD("pixel locked");
         uint32_t *newBitmapPixels = (uint32_t *) bitmapPixels;
         LOGD("memcopy start");
-        int bufrow = 0;
         int size = width * height;
-        for (int count = 0; count < size; count++) {
-            uint32_t p = (0xff << 24) |
-                         (data[bufrow + 2] << 16) |
-                         (data[bufrow + 1] << 8) |
-                         data[bufrow + 0];
-            newBitmapPixels[count] = p;
-            bufrow += 3;
+        if (colors == 1 || data_size < (unsigned int)(size * 3)) {
+            int maxPixels = (int)data_size < size ? (int)data_size : size;
+            for (int count = 0; count < maxPixels; count++) {
+                uint32_t v = data[count];
+                newBitmapPixels[count] = (0xffu << 24) | (v << 16) | (v << 8) | v;
+            }
+        } else {
+            int bufrow = 0;
+            for (int count = 0; count < size; count++) {
+                uint32_t p = (0xffu << 24) |
+                             (data[bufrow + 2] << 16) |
+                             (data[bufrow + 1] << 8) |
+                             data[bufrow + 0];
+                newBitmapPixels[count] = p;
+                bufrow += 3;
+            }
         }
         LOGD("memcopy end");
 
@@ -85,6 +93,7 @@ static jobject copyToJavaBitmap(JNIEnv * env,unsigned char data[],unsigned int d
         LOGD("pixel unlocked");
         return newBitmap;
     }
+    return newBitmap;
 }
 
 #endif //FREEDCAM_JNIUTILS_H

@@ -87,25 +87,31 @@ void DngWriter::writeIfd0(TIFF *tif) {
     if(dngProfile->rawType == RAW16_TO_LOSSLESS)
         compression = COMPRESSION_JPEG;
 
-    if (compression == COMPRESSION_NONE || compression == COMPRESSION_JPEG)
+    bool isMono = (dngProfile->bayerformat != nullptr && 0 == strcmp(dngProfile->bayerformat, "mono"));
+
+    if (isMono)
+        photometric = LINEAR_RAW;
+    else if (compression == COMPRESSION_NONE || compression == COMPRESSION_JPEG)
         photometric = PHOTOMETRIC_CFA;
     else if (compression == LOSY_JPEG)
         photometric = LINEAR_RAW;
 
     char cfa[4] = {0,0,0,0};
-    if(0 == strcmp(dngProfile->bayerformat,"bggr")){
-        cfa[0] = 2;cfa[1] = 1;cfa[2] = 1;cfa[3] = 0;}
-    //TIFFSetField (tif, TIFFTAG_CFAPATTERN, "\002\001\001\0");// 0 = Red, 1 = Green, 2 = Blue, 3 = Cyan, 4 = Magenta, 5 = Yellow, 6 = White
-    if(0 == strcmp(dngProfile->bayerformat , "grbg")){
-        cfa[0] = 1;cfa[1] = 0;cfa[2] = 2;cfa[3] = 1;}//TIFFSetField (tif, TIFFTAG_CFAPATTERN, "\001\0\002\001");
-    if(0 == strcmp(dngProfile->bayerformat , "rggb")){
-        cfa[0] = 0;cfa[1] = 1;cfa[2] = 1;cfa[3] = 2;}//TIFFSetField (tif, TIFFTAG_CFAPATTERN, "\0\001\001\002");
-    if(0 == strcmp(dngProfile->bayerformat , "gbrg")){
-        cfa[0] = 1;cfa[1] = 2;cfa[2] = 0;cfa[3] = 1;}//TIFFSetField (tif, TIFFTAG_CFAPATTERN, "\001\002\0\001");
-    if(0 == strcmp(dngProfile->bayerformat , "rgbw")){
-        cfa[0] = 0;cfa[1] = 1;cfa[2] = 2;cfa[3] = 6;}//TIFFSetField (tif, TIFFTAG_CFAPATTERN, "\0\001\002\006");
+    if (!isMono && dngProfile->bayerformat != nullptr) {
+        if(0 == strcmp(dngProfile->bayerformat,"bggr")){
+            cfa[0] = 2;cfa[1] = 1;cfa[2] = 1;cfa[3] = 0;}
+        //TIFFSetField (tif, TIFFTAG_CFAPATTERN, "\002\001\001\0");// 0 = Red, 1 = Green, 2 = Blue, 3 = Cyan, 4 = Magenta, 5 = Yellow, 6 = White
+        if(0 == strcmp(dngProfile->bayerformat , "grbg")){
+            cfa[0] = 1;cfa[1] = 0;cfa[2] = 2;cfa[3] = 1;}//TIFFSetField (tif, TIFFTAG_CFAPATTERN, "\001\0\002\001");
+        if(0 == strcmp(dngProfile->bayerformat , "rggb")){
+            cfa[0] = 0;cfa[1] = 1;cfa[2] = 1;cfa[3] = 2;}//TIFFSetField (tif, TIFFTAG_CFAPATTERN, "\0\001\001\002");
+        if(0 == strcmp(dngProfile->bayerformat , "gbrg")){
+            cfa[0] = 1;cfa[1] = 2;cfa[2] = 0;cfa[3] = 1;}//TIFFSetField (tif, TIFFTAG_CFAPATTERN, "\001\002\0\001");
+        if(0 == strcmp(dngProfile->bayerformat , "rgbw")){
+            cfa[0] = 0;cfa[1] = 1;cfa[2] = 2;cfa[3] = 6;}//TIFFSetField (tif, TIFFTAG_CFAPATTERN, "\0\001\002\006");
+    }
 
-    LOGD("cfa pattern %c%c&c&c", cfa[0],cfa[1],cfa[2],cfa[3]);
+    LOGD("isMono=%d cfa pattern %d%d%d%d", isMono ? 1 : 0, cfa[0],cfa[1],cfa[2],cfa[3]);
 
     short CFARepeatPatternDim[] = { 2,2 };
     float margin = 8;
@@ -174,19 +180,26 @@ void DngWriter::writeIfd0(TIFF *tif) {
         TIFFSetField(tif,TIFFTAG_DATETIME, _dateTime);
     TIFFSetField(tif, TIFFTAG_SAMPLEFORMAT, SAMPLEFORMAT_UINT);
     //30k
-    TIFFSetField (tif, TIFFTAG_CFAREPEATPATTERNDIM, CFARepeatPatternDim);
-    TIFFSetField (tif, TIFFTAG_CFAPATTERN, cfa);
+    if (!isMono) {
+        TIFFSetField (tif, TIFFTAG_CFAREPEATPATTERNDIM, CFARepeatPatternDim);
+        TIFFSetField (tif, TIFFTAG_CFAPATTERN, cfa);
+    }
     TIFFSetField(tif, TIFFTAG_EP_STANDARD_ID, "\001\000\0\0");
     //50k
     if(_model != NULL){
         TIFFSetField(tif, TIFFTAG_UNIQUECAMERAMODEL, _model);
         LOGD("CameraModel %s",_model);
     }
-    TIFFSetField( tif, TIFFTAG_CFAPLANECOLOR, 3, "\00\01\02" ); // RGB
-    TIFFSetField( tif, TIFFTAG_CFALAYOUT, 1 );
-
-    TIFFSetField (tif, TIFFTAG_BLACKLEVELREPEATDIM, CFARepeatPatternDim);
-    TIFFSetField (tif, TIFFTAG_BLACKLEVEL, 4, dngProfile->blacklevel);
+    if (!isMono) {
+        TIFFSetField( tif, TIFFTAG_CFAPLANECOLOR, 3, "\00\01\02" ); // RGB
+        TIFFSetField( tif, TIFFTAG_CFALAYOUT, 1 );
+        TIFFSetField (tif, TIFFTAG_BLACKLEVELREPEATDIM, CFARepeatPatternDim);
+        TIFFSetField (tif, TIFFTAG_BLACKLEVEL, 4, dngProfile->blacklevel);
+    } else {
+        short monoBlackRepeatDim[] = { 1, 1 };
+        TIFFSetField (tif, TIFFTAG_BLACKLEVELREPEATDIM, monoBlackRepeatDim);
+        TIFFSetField (tif, TIFFTAG_BLACKLEVEL, 1, dngProfile->blacklevel);
+    }
     LOGD("wrote blacklevel");
     TIFFSetField (tif, TIFFTAG_WHITELEVEL, 1, &dngProfile->whitelevel);
     TIFFSetField(tif,TIFFTAG_DEFAULTSCALE, scale);
@@ -196,16 +209,23 @@ void DngWriter::writeIfd0(TIFF *tif) {
     LOGD("defaultCropSize");
     TIFFSetField(tif, TIFFTAG_DEFAULTCROPSIZE, defaultCropSize);
 
-    TIFFSetField(tif, TIFFTAG_COLORMATRIX1, 9,customMatrix->colorMatrix1);
-    TIFFSetField(tif, TIFFTAG_COLORMATRIX2, 9, customMatrix->colorMatrix2);
+    if (!isMono && customMatrix != NULL) {
+        TIFFSetField(tif, TIFFTAG_COLORMATRIX1, 9,customMatrix->colorMatrix1);
+        TIFFSetField(tif, TIFFTAG_COLORMATRIX2, 9, customMatrix->colorMatrix2);
 
-    LOGD("reductionMatrix1");
-    if(customMatrix->reductionMatrix1 != NULL)
-        TIFFSetField(tif, TIFFTAG_CAMERACALIBRATION1, 9,  customMatrix->reductionMatrix1);
-    LOGD("reductionMatrix2");
-    if(customMatrix->reductionMatrix2 != NULL)
-        TIFFSetField(tif, TIFFTAG_CAMERACALIBRATION2, 9,  customMatrix->reductionMatrix2);
-    TIFFSetField(tif, TIFFTAG_ASSHOTNEUTRAL, 3, customMatrix->neutralColorMatrix);
+        LOGD("reductionMatrix1");
+        if(customMatrix->reductionMatrix1 != NULL)
+            TIFFSetField(tif, TIFFTAG_CAMERACALIBRATION1, 9,  customMatrix->reductionMatrix1);
+        LOGD("reductionMatrix2");
+        if(customMatrix->reductionMatrix2 != NULL)
+            TIFFSetField(tif, TIFFTAG_CAMERACALIBRATION2, 9,  customMatrix->reductionMatrix2);
+        TIFFSetField(tif, TIFFTAG_ASSHOTNEUTRAL, 3, customMatrix->neutralColorMatrix);
+
+        //STANDARD A = FIIRST 17
+        //D65 21 Second According to DNG SPEC 1.4 this is the correct order
+        TIFFSetField(tif, TIFFTAG_CALIBRATIONILLUMINANT1, 21);
+        TIFFSetField(tif, TIFFTAG_CALIBRATIONILLUMINANT2, 17);
+    }
 
     LOGD("baselineExposure");
     double baseS = baselineExposure;
@@ -213,47 +233,44 @@ void DngWriter::writeIfd0(TIFF *tif) {
 
     //TIFFSetField(tif,TIFFTAG_BAYERGREENSPLIT, bayergreensplit);
 
-    //STANDARD A = FIIRST 17
-    //D65 21 Second According to DNG SPEC 1.4 this is the correct order
-    TIFFSetField(tif, TIFFTAG_CALIBRATIONILLUMINANT1, 21);
-    TIFFSetField(tif, TIFFTAG_CALIBRATIONILLUMINANT2, 17);
-
     if(dngProfile->activearea != nullptr && crop_width == 0 && crop_height == 0)
     {
         TIFFSetField(tif,TIFFTAG_ACTIVEAREA, dngProfile->activearea);
     }
     else
     {
-        int active_area[] = {0,0,crop_width,crop_height};
+        int active_area[] = {0, 0, height, width};
         TIFFSetField(tif,TIFFTAG_ACTIVEAREA, active_area);
     }
 
-    LOGD("huesatmapdims");
-    if(huesatmapdims != NULL)
-    {
-        TIFFSetField(tif, TIFFTAG_PROFILEHUESATMAPDIMS, 3, huesatmapdims);
-    }
-    LOGD("huesatmapdata1");
-    if(huesatmapdata1 != NULL)
-    {
-        TIFFSetField(tif,TIFFTAG_PROFILEHUESATMAPDATA1, huesatmapdata1_size,huesatmapdata1);
-    }
-    LOGD("huesatmapdata2");
-    if(huesatmapdata2 != NULL)
-    {
-        TIFFSetField(tif,TIFFTAG_PROFILEHUESATMAPDATA2, huesatmapdata2_size,huesatmapdata2);
+    if (!isMono) {
+        LOGD("huesatmapdims");
+        if(huesatmapdims != NULL)
+        {
+            TIFFSetField(tif, TIFFTAG_PROFILEHUESATMAPDIMS, 3, huesatmapdims);
+        }
+        LOGD("huesatmapdata1");
+        if(huesatmapdata1 != NULL)
+        {
+            TIFFSetField(tif,TIFFTAG_PROFILEHUESATMAPDATA1, huesatmapdata1_size,huesatmapdata1);
+        }
+        LOGD("huesatmapdata2");
+        if(huesatmapdata2 != NULL)
+        {
+            TIFFSetField(tif,TIFFTAG_PROFILEHUESATMAPDATA2, huesatmapdata2_size,huesatmapdata2);
+        }
+        LOGD("fowardMatrix1");
+        if(customMatrix != NULL && customMatrix->fowardMatrix1 != NULL)
+            TIFFSetField(tif, TIFFTAG_FOWARDMATRIX1, 9,  customMatrix->fowardMatrix1);
+        LOGD("fowardMatrix2");
+        if(customMatrix != NULL && customMatrix->fowardMatrix2 != NULL)
+            TIFFSetField(tif, TIFFTAG_FOWARDMATRIX2, 9,  customMatrix->fowardMatrix2);
     }
     LOGD("tonecurve");
     if(tonecurve != NULL)
     {
         TIFFSetField(tif,TIFFTAG_PROFILETONECURVE, tonecurvesize,tonecurve);
     }
-    LOGD("fowardMatrix1");
-    if(customMatrix->fowardMatrix1 != NULL)
-        TIFFSetField(tif, TIFFTAG_FOWARDMATRIX1, 9,  customMatrix->fowardMatrix1);
-    LOGD("fowardMatrix2");
-    if(customMatrix->fowardMatrix2 != NULL)
-        TIFFSetField(tif, TIFFTAG_FOWARDMATRIX2, 9,  customMatrix->fowardMatrix2);
     //51k
     /*if(opCode != NULL){
         if(opCode->op2Size > 0){
@@ -560,28 +577,23 @@ void DngWriter::processLoose(TIFF *tif) {
 }
 
 void DngWriter::processSXXX16(TIFF *tif) {
-    int j, row, col;
+    int row, col;
     unsigned short pixel[dngProfile->rawwidht];
-    unsigned short pixel2[dngProfile->rawwidht];
     unsigned short low, high;
-    j=0;
-    for (row=0; row < dngProfile->rawheight; row+=2)
+    int stride = (dngProfile->rowSize >= dngProfile->rawwidht * 2)
+            ? dngProfile->rowSize
+            : (dngProfile->rawwidht * 2);
+    for (row = 0; row < dngProfile->rawheight; row++)
     {
+        int rowOffset = row * stride;
         for (col = 0; col < dngProfile->rawwidht; col++)
-        { // iterate over pixel columns
-            int pos = (dngProfile->rawwidht * row + col)*2;
+        {
+            int pos = rowOffset + col * 2;
             low = bayerBytes[pos];
-            high =   bayerBytes[pos+1];
-            pixel[col] =  high << 8 |low;
-            pos = (dngProfile->rawwidht * (row+1) + col)*2;
-            low = bayerBytes[pos];
-            high =   bayerBytes[pos+1];
-            pixel2[col] =  high << 8 |low;
+            high = bayerBytes[pos + 1];
+            pixel[col] = (high << 8) | low;
         }
-        if (TIFFWriteScanline (tif, pixel, row, 0) != 1) {
-            LOGD("Error writing TIFF scanline.");
-        }
-        if (TIFFWriteScanline (tif, pixel2, row+1, 0) != 1) {
+        if (TIFFWriteScanline(tif, pixel, row, 0) != 1) {
             LOGD("Error writing TIFF scanline.");
         }
     }

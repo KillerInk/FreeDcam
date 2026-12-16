@@ -50,6 +50,7 @@ public class DngProfile
     public static final String GBRG =  "gbrg";
 
     public static final String RGBW =  "rgbw";
+    public static final String MONO =  "mono";
 
     public CustomMatrix matrixes;
     public String matrixName;

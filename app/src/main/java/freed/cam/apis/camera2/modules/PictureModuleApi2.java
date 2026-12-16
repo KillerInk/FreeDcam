@@ -48,11 +48,13 @@ import freed.cam.apis.camera2.modules.capture.AbstractImageCapture;
 import freed.cam.apis.camera2.modules.capture.ByteImageCapture;
 import freed.cam.apis.camera2.modules.capture.CaptureController;
 import freed.cam.apis.camera2.modules.capture.ContinouseYuvCapture;
+import freed.cam.apis.camera2.modules.capture.MonoLosslessPngCapture;
 import freed.cam.apis.camera2.modules.capture.JpegCapture;
 import freed.cam.apis.camera2.modules.capture.RawImageCapture;
 import freed.cam.apis.camera2.modules.capture.StillImageCapture;
 import freed.cam.apis.camera2.modules.helper.CaptureType;
 import freed.cam.apis.camera2.modules.helper.FindOutputHelper;
+import freed.cam.apis.camera2.modules.helper.HuaweiMonoHelper;
 import freed.cam.apis.camera2.modules.helper.Output;
 import freed.cam.apis.camera2.modules.helper.RdyToSaveImg;
 import freed.cam.event.capture.CaptureStates;
@@ -88,6 +90,7 @@ public class PictureModuleApi2 extends AbstractModuleApi2 implements RdyToSaveIm
 
     protected CaptureType captureType;
     protected CaptureController captureController;
+    private boolean monoStandardStreamFallback = false;
 
     protected static class BurstCounter
     {
@@ -148,6 +151,7 @@ public class PictureModuleApi2 extends AbstractModuleApi2 implements RdyToSaveIm
     {
         super.InitModule();
         Log.d(TAG, "InitModule");
+        monoStandardStreamFallback = false;
         changeCaptureState(CaptureStates.image_capture_stop);
         captureController = getCaptureController();
         cameraUiWrapper.getParameterHandler().get(SettingKeys.M_BURST).setIntValue(0, true);
@@ -157,6 +161,7 @@ public class PictureModuleApi2 extends AbstractModuleApi2 implements RdyToSaveIm
     @Override
     public void DestroyModule()
     {
+        cameraUiWrapper.captureSessionHandler.setOnConfigureFailedListener(null);
         captureController.clear();
         Log.d(TAG, "DestroyModule");
         cameraUiWrapper.captureSessionHandler.CloseCaptureSession();
@@ -200,6 +205,19 @@ public class PictureModuleApi2 extends AbstractModuleApi2 implements RdyToSaveIm
 
         for (AbstractImageCapture s : captureController.getImageCaptures())
             cameraUiWrapper.captureSessionHandler.AddSurface(s.getSurface(),false);
+
+        if (HuaweiMonoHelper.isMonoModeSelected(settingsManager) && !monoStandardStreamFallback) {
+            cameraUiWrapper.captureSessionHandler.setOnConfigureFailedListener(() -> {
+                Log.d(TAG, "Mono session configure failed; retrying with standard StreamConfigurationMap sizes");
+                monoStandardStreamFallback = true;
+                mBackgroundHandler.post(() -> {
+                    stopPreview();
+                    startPreview();
+                });
+            });
+        } else {
+            cameraUiWrapper.captureSessionHandler.setOnConfigureFailedListener(null);
+        }
 
         cameraUiWrapper.captureSessionHandler.CreateCaptureSession();
 
@@ -267,13 +285,15 @@ public class PictureModuleApi2 extends AbstractModuleApi2 implements RdyToSaveIm
             parameterHandler.get(SettingKeys.PICTURE_FORMAT).fireStringValueChanged(picFormat);
         }
         FindOutputHelper findOutputHelper = new FindOutputHelper();
-        if (settingsManager.getFrameWork() == Frameworks.HuaweiCamera2Ex)
+        if (settingsManager.getFrameWork() == Frameworks.HuaweiCamera2Ex
+                || HuaweiMonoHelper.isMonoModeSelected(settingsManager))
         {
-            output = findOutputHelper.getHuaweiOutput(cameraHolder,settingsManager);
+            output = findOutputHelper.getHuaweiOutput(cameraHolder,settingsManager, monoStandardStreamFallback);
         }
         else {
             output = findOutputHelper.getStockOutput(cameraHolder,settingsManager);
         }
+        cameraUiWrapper.captureSessionHandler.setActiveCaptureJpegSize(output.jpeg_width, output.jpeg_height);
 
 
         Log.d(TAG, "ImageReader JPEG");
@@ -295,10 +315,23 @@ public class PictureModuleApi2 extends AbstractModuleApi2 implements RdyToSaveIm
         captureController.add(byteImageCapture);
         if (captureType == CaptureType.Yuv) {
             String yuvsize = settingsManager.get(SettingKeys.YUV_SIZE).get();
-            String[] split = yuvsize.split("x");
-            Size s = new Size(Integer.parseInt(split[0]), Integer.parseInt(split[1]));
-            ByteImageCapture yuvimgcapture = new ByteImageCapture(s, ImageFormat.YUV_420_888,false,this,".yuv",max_images);
-            captureController.add(yuvimgcapture);
+            Size s;
+            if (!TextUtils.isEmpty(yuvsize) && yuvsize.contains("x")) {
+                String[] split = yuvsize.split("x");
+                s = new Size(Integer.parseInt(split[0]), Integer.parseInt(split[1]));
+            } else {
+                s = Collections.max(
+                        Arrays.asList(cameraHolder.map.getOutputSizes(ImageFormat.YUV_420_888)),
+                        new CameraHolderApi2.CompareSizesByArea());
+            }
+            if (HuaweiMonoHelper.isMonochromeCaptureActive(cameraHolder, settingsManager)) {
+                MonoLosslessPngCapture monoPngCapture = new MonoLosslessPngCapture(
+                        s, ImageFormat.YUV_420_888, false, this, ".png", max_images);
+                captureController.add(monoPngCapture);
+            } else {
+                ByteImageCapture yuvimgcapture = new ByteImageCapture(s, ImageFormat.YUV_420_888, false, this, ".yuv", max_images);
+                captureController.add(yuvimgcapture);
+            }
         }
 
         if (output.raw_format != 0 && isDngCapture())
@@ -446,6 +479,16 @@ public class PictureModuleApi2 extends AbstractModuleApi2 implements RdyToSaveIm
                 cameraUiWrapper.captureSessionHandler.SetCaptureParameter(CaptureRequest.JPEG_GPS_LOCATION,currentLocation);
         }
 
+        boolean isMonochromeCapture = HuaweiMonoHelper.isMonochromeCaptureActive(cameraHolder, settingsManager);
+        CameraCharacteristics captureCharacteristics = cameraUiWrapper.getCameraHolder().characteristics;
+        if (isMonochromeCapture) {
+            CameraCharacteristics monoChars = HuaweiMonoHelper.getPhysicalMonoCharacteristics(
+                    cameraHolder.manager, cameraHolder.characteristics);
+            if (monoChars != null) {
+                captureCharacteristics = monoChars;
+            }
+        }
+
         for (int i = 0; i< captureController.getImageCaptures().size();i++)
         {
             AbstractImageCapture currentCaptureHolder = captureController.getImageCaptures().get(i);
@@ -456,7 +499,8 @@ public class PictureModuleApi2 extends AbstractModuleApi2 implements RdyToSaveIm
                 stillImageCapture.setToneMapProfile(((ToneMapChooser) cameraUiWrapper.getParameterHandler().get(SettingKeys.TONEMAP_SET)).getToneMap());
                 stillImageCapture.setSupport12bitRaw(settingsManager.get(SettingKeys.SUPPORT_12_BIT_RAW).get());
                 stillImageCapture.setOrientation(orientationManager.getCurrentOrientation());
-                stillImageCapture.setCharacteristics(cameraUiWrapper.getCameraHolder().characteristics);
+                stillImageCapture.setCharacteristics(captureCharacteristics);
+                stillImageCapture.setMonochromeCapture(isMonochromeCapture);
                 stillImageCapture.setCaptureType(captureType);
                 if (currentLocation != null)
                     stillImageCapture.setLocation(currentLocation);

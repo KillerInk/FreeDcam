@@ -16,6 +16,7 @@ import java.nio.ByteBuffer;
 import freed.FreedApplication;
 import freed.cam.ActivityFreeDcamMain;
 import freed.cam.apis.basecamera.modules.ModuleInterface;
+import freed.cam.apis.camera2.modules.helper.HuaweiMonoHelper;
 import freed.dng.CustomMatrix;
 import freed.dng.DngProfile;
 import freed.dng.ToneMapProfile;
@@ -49,7 +50,12 @@ public class RawImageCapture extends StillImageCapture {
             image.close();
         }
         else if(image.getFormat() == ImageFormat.RAW_SENSOR) {
-            if (forceRawToDng) { // use freedcam dngconverter
+            boolean isMono = monochromeCapture || HuaweiMonoHelper.isPureMonochromeCharacteristics(characteristics);
+            if (isMono) {
+                Log.d(TAG, "save monochrome 16-bit LinearRaw DNG (" + image.getWidth() + "x" + image.getHeight() + ")");
+                task = process_monoRawWithDngConverter(image, DngProfile.Pure16bitTo16bit, file, result, characteristics, image.getWidth(), image.getHeight(), moduleInterface, customMatrix, orientation, externalSD, toneMapProfile);
+            }
+            else if (forceRawToDng) { // use freedcam dngconverter
                 if (support12bitRaw)
                     task = process_rawWithDngConverter(image, DngProfile.Pure16bit_To_12bit, file, result, characteristics,image.getWidth(),image.getHeight(),moduleInterface,customMatrix,orientation,externalSD,toneMapProfile);
                 else
@@ -110,9 +116,37 @@ public class RawImageCapture extends StillImageCapture {
         return getImageTask(rawFormat, file, captureResult, characteristics, width, height, customMatrix, orientation, externalSD, toneMapProfile, saveTask, bytes.getPlanes()[0].getBuffer().remaining());
     }
 
+    public static ImageTask process_monoRawWithDngConverter(Image bytes,
+                                                          int rawFormat,
+                                                          File file,
+                                                          CaptureResult captureResult,
+                                                          CameraCharacteristics characteristics,
+                                                          int width,
+                                                          int height,
+                                                          ModuleInterface moduleInterface,
+                                                          CustomMatrix customMatrix,
+                                                          int orientation,
+                                                          boolean externalSD,
+                                                          ToneMapProfile toneMapProfile) {
+        ImageSaveTask saveTask = new ImageSaveTask(moduleInterface);
+        Log.d(TAG, "Create Monochrome LinearRaw DNG VIA RawToDng");
+        int rowStride = bytes.getPlanes()[0].getRowStride();
+        saveTask.setByteBufferTosave(bytes, ImageSaveTask.RAW_SENSOR);
+        return getImageTask(rawFormat, file, captureResult, characteristics, width, height, rowStride, true, customMatrix, orientation, externalSD, toneMapProfile, saveTask, bytes.getPlanes()[0].getBuffer().remaining());
+    }
+
     @NonNull
     private static ImageTask getImageTask(int rawFormat, File file, CaptureResult captureResult,
                                           CameraCharacteristics characteristics, int width, int height,
+                                          CustomMatrix customMatrix, int orientation, boolean externalSD,
+                                          ToneMapProfile toneMapProfile, ImageSaveTask saveTask, int remaining) {
+        return getImageTask(rawFormat, file, captureResult, characteristics, width, height, 0, false, customMatrix, orientation, externalSD, toneMapProfile, saveTask, remaining);
+    }
+
+    @NonNull
+    private static ImageTask getImageTask(int rawFormat, File file, CaptureResult captureResult,
+                                          CameraCharacteristics characteristics, int width, int height,
+                                          int rowStride, boolean isMono,
                                           CustomMatrix customMatrix, int orientation, boolean externalSD,
                                           ToneMapProfile toneMapProfile, ImageSaveTask saveTask, int remaining) {
         SettingsManager settingsManager = FreedApplication.settingsManager();
@@ -173,15 +207,19 @@ public class RawImageCapture extends StillImageCapture {
 
 
         DngProfile prof = null;
-        if (settingsManager.get(SettingKeys.USE_CUSTOM_MATRIX_ON_CAMERA_2).get() && settingsManager.getDngProfilesMap().get(remaining) != null)
+        if (!isMono && settingsManager.get(SettingKeys.USE_CUSTOM_MATRIX_ON_CAMERA_2).get() && settingsManager.getDngProfilesMap().get(remaining) != null)
             prof = settingsManager.getDngProfilesMap().get(remaining);
         else
-            prof = DngProfileCreator.getDngProfile(rawFormat, width, height, characteristics, customMatrix, captureResult);
+            prof = DngProfileCreator.getDngProfile(rawFormat, width, height, rowStride, characteristics, customMatrix, captureResult, isMono);
         prof.toneMapProfile = toneMapProfile;
-        OpCodeCreator opCodeCreator = new OpCodeCreator();
-        byte[] opcode = opCodeCreator.createOpCode2(characteristics, captureResult);
-        OpCode opCode = new OpCode(opcode, null);
-        saveTask.setOpCode(opCode);
+        if (!isMono) {
+            OpCodeCreator opCodeCreator = new OpCodeCreator();
+            byte[] opcode = opCodeCreator.createOpCode2(characteristics, captureResult);
+            if (opcode != null) {
+                OpCode opCode = new OpCode(opcode, null);
+                saveTask.setOpCode(opCode);
+            }
+        }
         saveTask.setDngProfile(prof);
         saveTask.setFilePath(file, externalSD);
         saveTask.setOrientation(orientation);

@@ -1,6 +1,7 @@
 package freed.cam.apis.camera2;
 
 import android.annotation.TargetApi;
+import android.graphics.ImageFormat;
 import android.graphics.Point;
 import android.hardware.Camera;
 import android.hardware.camera2.CameraAccessException;
@@ -13,6 +14,7 @@ import android.hardware.camera2.TotalCaptureResult;
 import android.hardware.camera2.params.InputConfiguration;
 import android.hardware.camera2.params.MeteringRectangle;
 import android.hardware.camera2.params.OutputConfiguration;
+import android.hardware.camera2.params.SessionConfiguration;
 import android.os.Build;
 import android.os.Handler;
 import android.view.Surface;
@@ -22,12 +24,14 @@ import androidx.annotation.RequiresApi;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import camera2_hidden_keys.huawei.CaptureRequestHuawei;
 import freed.FreedApplication;
 import freed.cam.ActivityFreeDcamMain;
 import freed.cam.apis.basecamera.CameraWrapperInterface;
+import freed.cam.apis.camera2.modules.helper.HuaweiMonoHelper;
 import freed.cam.ui.themesample.handler.UserMessageHandler;
 import freed.settings.Frameworks;
 import freed.settings.SettingKeys;
@@ -60,6 +64,16 @@ public class CaptureSessionHandler
 
 
     private boolean captureSessionOpen = false;
+    private String activePhysicalCameraId = null;
+    private boolean physicalSessionFallbackAttempted = false;
+    private int activeCaptureJpegWidth = 0;
+    private int activeCaptureJpegHeight = 0;
+    private final List<Surface> previewSurfaces = new ArrayList<>();
+    private Runnable onConfigureFailedListener = null;
+
+    public void setOnConfigureFailedListener(Runnable listener) {
+        this.onConfigureFailedListener = listener;
+    }
 
     CameraCaptureSession.StateCallback previewStateCallBackRestart = new CameraCaptureSession.StateCallback()
     {
@@ -96,6 +110,24 @@ public class CaptureSessionHandler
         {
             Log.d(TAG, "onConfigureFailed()");
             mCaptureSession = null;
+            if (activePhysicalCameraId != null && !physicalSessionFallbackAttempted && cameraHolderApi2.mCameraDevice != null) {
+                Log.d(TAG, "Physical mono session configure failed for id=" + activePhysicalCameraId + ", falling back to logical camera session with Huawei vendor tags");
+                physicalSessionFallbackAttempted = true;
+                activePhysicalCameraId = null;
+                rebuildPreviewBuilderForFallback();
+                try {
+                    cameraHolderApi2.mCameraDevice.createCaptureSession(surfaces, previewStateCallBackRestart, sharedCameraBackground);
+                } catch (Exception ex) {
+                    Log.WriteEx(ex);
+                }
+                return;
+            }
+            Runnable listener = onConfigureFailedListener;
+            if (listener != null) {
+                onConfigureFailedListener = null;
+                Log.d(TAG, "Invoking onConfigureFailed fallback listener");
+                listener.run();
+            }
         }
 
         @Override
@@ -155,16 +187,69 @@ public class CaptureSessionHandler
         mCaptureSession = cameraCaptureSession;
     }
 
+    public void setActiveCaptureJpegSize(int width, int height)
+    {
+        this.activeCaptureJpegWidth = width;
+        this.activeCaptureJpegHeight = height;
+    }
+
+    private String resolvePhysicalCameraIdForSession()
+    {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || cameraHolderApi2 == null || cameraHolderApi2.characteristics == null) {
+            return null;
+        }
+        if (!HuaweiMonoHelper.isMonoModeSelected(settingsManager)) {
+            return null;
+        }
+        String monoId = HuaweiMonoHelper.findPhysicalMonoCameraId(cameraHolderApi2.manager, cameraHolderApi2.characteristics);
+        if (monoId == null) {
+            return null;
+        }
+        if (HuaweiMonoHelper.isRawPictureFormat(settingsManager)
+                && !HuaweiMonoHelper.canPhysicalMonoStreamFormat(cameraHolderApi2.manager, monoId, ImageFormat.RAW_SENSOR)) {
+            Log.d(TAG, "Physical mono id=" + monoId + " does not advertise RAW_SENSOR in StreamConfigurationMap; using logical session with Huawei Mono/RAW vendor tags");
+            return null;
+        }
+        return monoId;
+    }
+
+    private void rebuildPreviewBuilderForFallback()
+    {
+        CreatePreviewRequestBuilder();
+        if (mPreviewRequestBuilder != null) {
+            for (Surface s : previewSurfaces) {
+                mPreviewRequestBuilder.addTarget(s);
+            }
+        }
+    }
+
     public void CreatePreviewRequestBuilder()
     {
         if (cameraHolderApi2 == null || cameraHolderApi2.mCameraDevice == null)
             return;
         try {
             String template = settingsManager.get(SettingKeys.PREVIEW_TEMPLATE).get();
-            mPreviewRequestBuilder = cameraHolderApi2.mCameraDevice.createCaptureRequest(getCameraTemplate(template));
+            int templateId = getCameraTemplate(template);
+            if (!physicalSessionFallbackAttempted) {
+                activePhysicalCameraId = resolvePhysicalCameraIdForSession();
+            }
+            if (activePhysicalCameraId != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                try {
+                    mPreviewRequestBuilder = cameraHolderApi2.mCameraDevice.createCaptureRequest(
+                            templateId, Collections.singleton(activePhysicalCameraId));
+                } catch (Exception ex) {
+                    Log.d(TAG, "createCaptureRequest(template, physicalIds) failed, falling back: " + ex.getMessage());
+                    mPreviewRequestBuilder = cameraHolderApi2.mCameraDevice.createCaptureRequest(templateId);
+                }
+            } else {
+                mPreviewRequestBuilder = cameraHolderApi2.mCameraDevice.createCaptureRequest(templateId);
+            }
             try {
-                if (settingsManager.getFrameWork() == Frameworks.HuaweiCamera2Ex)
-                    mPreviewRequestBuilder.set(CaptureRequestHuawei.HUAWEI_CAMERA_FLAG, (byte) 1);
+                if (settingsManager.getFrameWork() == Frameworks.HuaweiCamera2Ex
+                        || HuaweiMonoHelper.isMonoModeSelected(settingsManager)) {
+                    HuaweiMonoHelper.applyHuaweiModeAndRawTags(
+                            mPreviewRequestBuilder, cameraHolderApi2, settingsManager, false, activeCaptureJpegWidth, activeCaptureJpegHeight);
+                }
             }
             catch (IllegalArgumentException ex)
             {
@@ -204,9 +289,23 @@ public class CaptureSessionHandler
             return;
         try {
             String template = settingsManager.get(SettingKeys.CAPTURE_TEMPLATE).get();
-            mImageCaptureRequestBuilder = cameraHolderApi2.mCameraDevice.createCaptureRequest(getCameraTemplate(template));
-            if (settingsManager.getFrameWork() == Frameworks.HuaweiCamera2Ex)
-                mImageCaptureRequestBuilder.set(CaptureRequestHuawei.HUAWEI_CAMERA_FLAG,(byte)1);
+            int templateId = getCameraTemplate(template);
+            if (activePhysicalCameraId != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                try {
+                    mImageCaptureRequestBuilder = cameraHolderApi2.mCameraDevice.createCaptureRequest(
+                            templateId, Collections.singleton(activePhysicalCameraId));
+                } catch (Exception ex) {
+                    Log.d(TAG, "capture createCaptureRequest(template, physicalIds) failed, falling back: " + ex.getMessage());
+                    mImageCaptureRequestBuilder = cameraHolderApi2.mCameraDevice.createCaptureRequest(templateId);
+                }
+            } else {
+                mImageCaptureRequestBuilder = cameraHolderApi2.mCameraDevice.createCaptureRequest(templateId);
+            }
+            if (settingsManager.getFrameWork() == Frameworks.HuaweiCamera2Ex
+                    || HuaweiMonoHelper.isMonoModeSelected(settingsManager)) {
+                HuaweiMonoHelper.applyHuaweiModeAndRawTags(
+                        mImageCaptureRequestBuilder, cameraHolderApi2, settingsManager, true, activeCaptureJpegWidth, activeCaptureJpegHeight);
+            }
         } catch (CameraAccessException ex) {
             Log.WriteEx(ex);
         }
@@ -231,6 +330,8 @@ public class CaptureSessionHandler
         surfaces.add(surface);
         if (addtoPreviewRequestBuilder)
         {
+            if (!previewSurfaces.contains(surface))
+                previewSurfaces.add(surface);
             if (mPreviewRequestBuilder == null)
                 CreatePreviewRequestBuilder();
             mPreviewRequestBuilder.addTarget(surface);
@@ -264,6 +365,9 @@ public class CaptureSessionHandler
                 mImageCaptureRequestBuilder.removeTarget(s);
             mImageCaptureRequestBuilder = null;
         surfaces.clear();
+        previewSurfaces.clear();
+        activePhysicalCameraId = null;
+        physicalSessionFallbackAttempted = false;
 
     }
 
@@ -276,6 +380,44 @@ public class CaptureSessionHandler
 
         cameraBackroundValuesChangedListner.setWaitForFirstFrame();
         try {
+            if (!physicalSessionFallbackAttempted) {
+                activePhysicalCameraId = resolvePhysicalCameraIdForSession();
+            }
+            boolean useHuaweiSessionConfig = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                    && (activePhysicalCameraId != null
+                    || settingsManager.getFrameWork() == Frameworks.HuaweiCamera2Ex
+                    || HuaweiMonoHelper.isMonoModeSelected(settingsManager));
+            if (useHuaweiSessionConfig) {
+                try {
+                    List<OutputConfiguration> outputConfigurations = new ArrayList<>(surfaces.size());
+                    for (Surface surface : surfaces) {
+                        OutputConfiguration cfg = new OutputConfiguration(surface);
+                        if (activePhysicalCameraId != null) {
+                            cfg.setPhysicalCameraId(activePhysicalCameraId);
+                        }
+                        outputConfigurations.add(cfg);
+                    }
+                    SessionConfiguration sessionConfig = new SessionConfiguration(
+                            SessionConfiguration.SESSION_REGULAR,
+                            outputConfigurations,
+                            command -> sharedCameraBackground.post(command),
+                            previewStateCallBackRestart);
+                    CaptureRequest.Builder sessionParamBuilder = cameraHolderApi2.mCameraDevice.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
+                    HuaweiMonoHelper.applyHuaweiSessionParameters(sessionParamBuilder, cameraHolderApi2, settingsManager);
+                    sessionConfig.setSessionParameters(sessionParamBuilder.build());
+                    Log.d(TAG, "Creating Huawei SessionConfiguration (surfaces=" + surfaces.size()
+                            + ", physicalId=" + activePhysicalCameraId
+                            + ", isMono=" + HuaweiMonoHelper.isMonoModeSelected(settingsManager) + ")");
+                    cameraHolderApi2.mCameraDevice.createCaptureSession(sessionConfig);
+                    captureSessionOpen = true;
+                    return;
+                } catch (Exception physEx) {
+                    Log.d(TAG, "Huawei SessionConfiguration failed, falling back to legacy session: " + physEx.getMessage());
+                    physicalSessionFallbackAttempted = true;
+                    activePhysicalCameraId = null;
+                    rebuildPreviewBuilderForFallback();
+                }
+            }
             cameraHolderApi2.mCameraDevice.createCaptureSession(surfaces, previewStateCallBackRestart, sharedCameraBackground);
         } catch (Exception  ex) {
             Log.WriteEx(ex);
@@ -583,6 +725,7 @@ public class CaptureSessionHandler
         if (mCaptureSession == null)
         {
             Log.d(TAG,"CaptureSession is null");
+            Clear();
             return;
         }
         try

@@ -20,10 +20,16 @@ public class ReflectionHelper {
 
     public static Object getKeyType(String string, Type type, Class myclass)
     {
+        if (type instanceof Class<?>) {
+            Object key = getKeyClass(string, (Class<?>) type, myclass);
+            if (key != null) {
+                return key;
+            }
+        }
         try {
             Class typedreference = Class.forName("android.hardware.camera2.utils.TypeReference");
             Method method = typedreference.getMethod("createSpecializedTypeReference", Type.class);
-            Constructor<?> constructor = myclass.getConstructor(String.class, typedreference);
+            Constructor<?> constructor = myclass.getDeclaredConstructor(String.class, typedreference);
             constructor.setAccessible(true);
             return constructor.newInstance(string, method.invoke(null, type));
         } catch (InstantiationException e) {
@@ -43,20 +49,21 @@ public class ReflectionHelper {
     public static <T> Object getKeyClass(String string, Class<T> type, Class myclass)
     {
         try {
-            Constructor<?>[] ctors = myclass.getDeclaredConstructors();
-            Constructor<?> constructor =  myclass.getConstructor(String.class, Class.class);
-
+            Constructor<?> constructor;
+            try {
+                constructor = myclass.getConstructor(String.class, Class.class);
+            } catch (NoSuchMethodException e) {
+                constructor = myclass.getDeclaredConstructor(String.class, Class.class);
+            }
             constructor.setAccessible(true);
-            return constructor.newInstance(string,type);
+            return constructor.newInstance(string, type);
         } catch (InstantiationException e) {
             Log.WriteEx(e);
         } catch (IllegalAccessException e) {
             Log.WriteEx(e);
         } catch (InvocationTargetException e) {
             Log.WriteEx(e);
-        }
-        catch (IllegalArgumentException e)
-        {
+        } catch (IllegalArgumentException e) {
             Log.WriteEx(e);
         } catch (NoSuchMethodException e) {
             e.printStackTrace();

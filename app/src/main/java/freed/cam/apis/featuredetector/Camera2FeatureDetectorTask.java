@@ -69,6 +69,7 @@ import freed.cam.apis.featuredetector.camera2.xiaomi.ProVideoLogDetector;
 import freed.cam.apis.featuredetector.camera2.xiaomi.SuperLowLightRawDetector;
 import freed.cam.apis.featuredetector.camera2.xiaomi.VideoRecordControl;
 import freed.cam.apis.featuredetector.camera2.xiaomi.XiaomiMfnrDetector;
+import freed.cam.apis.camera2.modules.helper.HuaweiMonoHelper;
 import freed.cam.ui.videoprofileeditor.MediaCodecInfoParser;
 import freed.settings.SettingKeys;
 import freed.settings.SettingsManager;
@@ -289,23 +290,47 @@ public class Camera2FeatureDetectorTask extends AbstractFeatureDetectorTask {
     private void findCameraIds(CameraManager manager, List<String> cameraids) {
         List<String> allcameraids = new ArrayList<>();
         List<String> nonlogicids = new ArrayList<>();
+        HashSet<String> reportedSet = new HashSet<>();
+        HashSet<String> hiddenPhysicalIds = new HashSet<>();
         String[] reportedids = null;
         try {
             reportedids = manager.getCameraIdList();
+            if (reportedids != null) {
+                reportedSet.addAll(Arrays.asList(reportedids));
+            }
         } catch (CameraAccessException e) {
             e.printStackTrace();
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && reportedids != null) {
+            for (String repId : reportedids) {
+                try {
+                    CameraCharacteristics repChars = manager.getCameraCharacteristics(repId);
+                    for (String physId : repChars.getPhysicalCameraIds()) {
+                        if (!reportedSet.contains(physId)) {
+                            hiddenPhysicalIds.add(physId);
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        }
         for (int i = 0; i< 200; i++)
         {
+            String idStr = String.valueOf(i);
+            if (hiddenPhysicalIds.contains(idStr)) {
+                Log.d(TAG, "Skipping hidden physical sub-camera id (accessed via logical camera): " + idStr);
+                continue;
+            }
             try {
-                CameraCharacteristics characteristics = manager.getCameraCharacteristics(String.valueOf(i));
+                CameraCharacteristics characteristics = manager.getCameraCharacteristics(idStr);
 
                 if (characteristics != null) {
                     boolean raw = false;
                     boolean yuv = false;
                     boolean jpeg = false;
                     boolean logical = false;
-                    allcameraids.add(String.valueOf(i));
+                    boolean isMono = HuaweiMonoHelper.isPureMonochromeCharacteristics(characteristics);
+                    allcameraids.add(idStr);
                     StreamConfigurationMap smap = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
                     int[] outputformats =  smap.getOutputFormats();
                     try {
@@ -346,8 +371,11 @@ public class Camera2FeatureDetectorTask extends AbstractFeatureDetectorTask {
                                     break;
                         }
                     }
-                    if (yuv && raw && jpeg && !logical)
-                        nonlogicids.add(String.valueOf(i));
+                    if (!raw && HuaweiMonoHelper.parseHwCaptureRawSize(characteristics) != null) {
+                        raw = true;
+                    }
+                    if ((yuv && raw && jpeg && !logical) || (reportedSet.contains(idStr) && isMono && yuv && jpeg))
+                        nonlogicids.add(idStr);
                 }
             }
             catch (IllegalArgumentException ex)
